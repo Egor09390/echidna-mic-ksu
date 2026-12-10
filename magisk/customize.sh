@@ -206,10 +206,12 @@ print_device_compat_report() {
       compat_warn "Zygisk state could not be read (magisk command unavailable or query failed); verify a Zygisk implementation is active before rebooting" ;;
   esac
 
-  if command -v magiskpolicy >/dev/null 2>&1; then
+  if command -v ksud >/dev/null 2>&1 || [ -x /data/adb/ksud ] || [ -x /data/adb/ksu/bin/ksud ]; then
+    compat_info "ksud available for KernelSU live SELinux policy"
+  elif command -v magiskpolicy >/dev/null 2>&1 || [ -x /data/adb/ap/bin/magiskpolicy ]; then
     compat_info "magiskpolicy available for runtime SELinux compatibility checks"
   else
-    compat_warn "magiskpolicy not found; SELinux compatibility cannot be adjusted by scripts"
+    compat_warn "neither ksud nor magiskpolicy found; SELinux policy cannot be adjusted by scripts"
   fi
 
   selinux_state="$(getenforce 2>/dev/null || echo unknown)"
@@ -239,9 +241,13 @@ print_device_compat_report() {
 if [ "$API" -lt 26 ]; then
   abort "! Android 8.0 (API 26) or newer required (device API $API)"
 fi
-# Zygisk (the loader for zygisk/<abi>.so) requires Magisk 24.0+.
-if [ "${MAGISK_VER_CODE:-0}" -lt 24000 ]; then
-  abort "! Magisk 24.0+ required for Zygisk (installed ver code ${MAGISK_VER_CODE:-unknown})"
+# Support KernelSU, APatch, and Magisk 24.0+.
+if [ "${KSU:-false}" = "true" ]; then
+  ui_print "- Root manager: KernelSU (ver=${KSU_VER_CODE:-unknown})"
+elif [ "${APATCH:-false}" = "true" ]; then
+  ui_print "- Root manager: APatch"
+elif [ "${MAGISK_VER_CODE:-0}" -lt 24000 ]; then
+  abort "! KernelSU, APatch, or Magisk 24.0+ required for Zygisk (installed ver code ${MAGISK_VER_CODE:-unknown})"
 fi
 # The Zygisk reminder is printed after the compat report below, once the probe
 # has established which implementation (if any) provides Zygisk on this device.

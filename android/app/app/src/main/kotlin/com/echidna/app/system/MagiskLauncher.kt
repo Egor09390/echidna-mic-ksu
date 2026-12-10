@@ -21,6 +21,10 @@ object MagiskLauncher {
      * that case is handled by the honest fallback in [resolveLaunchIntent] returning null.
      */
     val CANDIDATE_PACKAGES: List<String> = listOf(
+        "me.weishu.kernelsu", // KernelSU
+        "com.rifsxd.ksunext", // KernelSU Next
+        "com.sukisu.ultra", // SukiSU Ultra
+        "me.bmax.apatch", // APatch
         "com.topjohnwu.magisk", // stock Magisk
         "io.github.huskydg.magisk", // Magisk Delta / Kitsune fork
         "io.github.vvb2060.magisk", // Magisk Alpha

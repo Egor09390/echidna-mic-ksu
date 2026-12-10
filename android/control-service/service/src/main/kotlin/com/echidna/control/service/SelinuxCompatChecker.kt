@@ -46,27 +46,32 @@ class SelinuxCompatChecker(private val rootExecutor: PrivilegedCommandRunner) : 
 
     private fun hasMagiskPolicyBinary(): Boolean {
         val candidates = listOf(
+            "/data/adb/ksud",
+            "/data/adb/ksu/bin/ksud",
+            "/data/adb/ap/bin/magiskpolicy",
+            "/data/adb/magisk/magiskpolicy",
             "/system/bin/magiskpolicy",
             "/system/xbin/magiskpolicy",
             "/sbin/magiskpolicy",
-            "/data/adb/magisk/magiskpolicy",
         )
         for (candidate in candidates) {
             val result = rootExecutor.runCommand(listOf("test", "-x", candidate))
             if (result.success) {
-                Log.d(TAG, "magiskpolicy detected at $candidate")
+                Log.d(TAG, "SELinux policy tool detected at $candidate")
                 return true
             }
+        }
+
+        val ksuResult = rootExecutor.runCommand(listOf("ksud", "sepolicy", "--help"))
+        if (ksuResult.success) {
+            Log.d(TAG, "ksud sepolicy available")
+            return true
         }
 
         val helpResult = rootExecutor.runCommand(listOf("magiskpolicy", "--live", "--help"))
         if (helpResult.success) {
             Log.d(TAG, "magiskpolicy responded to --help probe")
             return true
-        }
-
-        if (helpResult.stderr.isNotEmpty()) {
-            Log.d(TAG, "magiskpolicy probe failed: ${helpResult.stderr}")
         }
         return false
     }

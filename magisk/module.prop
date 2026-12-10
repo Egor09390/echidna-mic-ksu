@@ -1,8 +1,8 @@
 id=echidna
-name=Echidna
+name=Echidna Mic (KernelSU)
 version=@ECHIDNA_VERSION@
 versionCode=@ECHIDNA_VERSION_CODE@
-author=supermarsx
-description=Zygisk audio-hooking engine (libechidna.so) + DSP pipeline (libech_dsp.so) with the control-service SELinux/socket bootstrap. Requires Magisk 24+ with Zygisk enabled.
+author=supermarsx / Egor09390
+description=Zygisk per-app microphone boost & compressor engine (libechidna.so + libech_dsp.so) adapted for KernelSU, APatch, and Magisk with Zygisk.
 minMagisk=24000
 updateJson=

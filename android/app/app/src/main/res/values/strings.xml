@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Echidna</string>
+    <string name="app_name">Echidna Mic</string>
     <string name="dashboard_title">Dashboard</string>
     <string name="preset_manager_title">Preset Manager</string>
     <string name="effects_editor_title">Effects Editor</string>

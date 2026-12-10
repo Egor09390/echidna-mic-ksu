@@ -154,7 +154,7 @@ internal fun RiskCard(moduleInstalled: Boolean) {
         store = store,
         title = "Flashing a root module is risky",
         message = "This installs a Magisk/Zygisk module that hooks the audio capture path. " +
-            "It requires root with Magisk and Zygisk enabled, will not work on many " +
+            "It requires KernelSU, APatch, or Magisk with Zygisk enabled, will not work on many " +
             "phones, and can cause boot issues. Only continue if you can recover the device.",
         severity = AlertSeverity.ERROR,
     )
@@ -270,7 +270,7 @@ private fun DetectionCard(state: InstallUiState) {
                 fontWeight = FontWeight.SemiBold
             )
             StatusRow("Control service", state.serviceConnected, if (state.serviceConnected) "Connected" else "Not connected")
-            StatusRow("Magisk + Zygisk", state.magiskDetected, if (state.magiskDetected) "Detected" else "Not detected")
+            StatusRow("Root + Zygisk", state.magiskDetected, if (state.magiskDetected) "Detected" else "Not detected")
             StatusRow("Zygisk", state.zygiskEnabled, if (state.zygiskEnabled) "Enabled" else "Disabled / unknown")
             StatusRow("Echidna module", state.moduleInstalled, if (state.moduleInstalled) "Installed" else "Not installed")
             Text(
@@ -491,7 +491,7 @@ private fun OpenMagiskButton() {
         ) {
             Icon(imageVector = Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Open Magisk")
+            Text("Open Root Manager")
         }
         if (showFallback) {
             Text(

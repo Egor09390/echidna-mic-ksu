@@ -713,7 +713,7 @@ namespace echidna::dsp::config
                         }
                         if (auto makeup = GetNumber(module, "makeup"))
                         {
-                            if (EnsureRange("comp.makeup", *makeup, 0.0, 12.0, &result))
+                            if (EnsureRange("comp.makeup", *makeup, 0.0, 24.0, &result))
                             {
                                 params.makeup_gain_db = static_cast<float>(*makeup);
                             }

@@ -211,7 +211,7 @@ private fun subline(state: EngineUiState, status: EngineStatus): String {
         EngineUiState.BYPASSED ->
             listOfNotNull("Audio passing through untouched", selinux).joinToString(" · ")
         EngineUiState.NOT_INSTALLED ->
-            "Install the Magisk module to enable voice processing · $selinux"
+            "Install the KernelSU / Magisk module to enable mic boost · $selinux"
         EngineUiState.ERROR ->
             "The engine reported a problem · $selinux"
     }

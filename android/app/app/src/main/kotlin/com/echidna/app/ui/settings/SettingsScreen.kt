@@ -80,47 +80,18 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
-    onLaunchCompatibility: () -> Unit,
-    onLaunchWhitelist: () -> Unit,
-    onLaunchInstaller: () -> Unit,
-    onOpenAlerts: () -> Unit,
+    onLaunchCompatibility: () -> Unit = {},
+    onLaunchWhitelist: () -> Unit = {},
+    onLaunchInstaller: () -> Unit = {},
+    onOpenAlerts: () -> Unit = {},
     onRunSetupAgain: () -> Unit = {},
-    // Opens the in-app Help & Docs screen. Defaulted so this is a purely additive entry point.
-    onOpenHelp: () -> Unit = {}
+    onOpenHelp: () -> Unit = {},
+    onOpenDiagnostics: () -> Unit = {},
 ) {
     val engineStatus by viewModel.engineStatus.collectAsStateWithLifecycle()
-    val presets by viewModel.presets.collectAsStateWithLifecycle()
-    val defaultId by viewModel.defaultPresetId.collectAsStateWithLifecycle()
     val settings by viewModel.settingsState.collectAsStateWithLifecycle()
-    val profiles by viewModel.settingsProfiles.collectAsStateWithLifecycle()
-    val activeProfileId by viewModel.activeSettingsProfileId.collectAsStateWithLifecycle()
     val moduleStatus by viewModel.moduleStatus.collectAsStateWithLifecycle()
     val legacyPreprocessor by viewModel.legacyPreprocessorState.collectAsStateWithLifecycle()
-
-    var newProfileName by remember { mutableStateOf("") }
-    var selectedProfileId by remember { mutableStateOf<String?>(null) }
-    var importJson by remember { mutableStateOf("") }
-    var exportJson by remember { mutableStateOf("") }
-    var profileMessage by remember { mutableStateOf<String?>(null) }
-    var selectedTab by rememberSaveable { mutableStateOf(SettingsTab.ALERTS) }
-
-    // An alert action can hand off "open Settings on the Engine tab" so the user lands on DSP
-    // engine mode itself rather than on Settings and a hunt. The request is consumed once.
-    LaunchedEffect(Unit) {
-        when (SettingsFocusRequest.consume()) {
-            SettingsFocus.ENGINE -> selectedTab = SettingsTab.ENGINE
-            null -> Unit
-        }
-    }
-
-    LaunchedEffect(profiles, activeProfileId) {
-        if (selectedProfileId == null || profiles.none { it.id == selectedProfileId }) {
-            selectedProfileId = activeProfileId ?: profiles.firstOrNull()?.id
-        }
-    }
-
-    val defaultPresetName = presets.firstOrNull { it.id == defaultId }?.name ?: "Unknown"
-    val selectedProfile = profiles.firstOrNull { it.id == selectedProfileId }
 
     Column(
         modifier = Modifier
@@ -129,160 +100,94 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        HeaderSection(
-            engineSummary = engineStatus.summary,
-            defaultPresetName = defaultPresetName,
-            activeProfile = profiles.firstOrNull { it.id == activeProfileId }
+        Text(
+            text = "Settings",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = "Engine: ${engineStatus.summary}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        SettingsTabs(selectedTab = selectedTab, onSelect = { selectedTab = it })
+        EngineModuleSection(
+            moduleInstalled = moduleStatus?.magiskModuleInstalled == true,
+            onLaunchInstaller = onLaunchInstaller
+        )
 
-        HelpDocsLinkSection(onOpenHelp = onOpenHelp)
-
-        when (selectedTab) {
-            SettingsTab.APPEARANCE -> {
-                AppearanceSection(
-                    settings = settings,
-                    onThemeMode = viewModel::setThemeMode,
-                    onDynamicColor = viewModel::setDynamicColor,
-                    onAccentColor = viewModel::setAccentColor,
-                    onKeepScreenOn = viewModel::setKeepScreenOn
-                )
-            }
-
-            SettingsTab.ALERTS -> {
-                AlertsLinkSection(onOpenAlerts = onOpenAlerts)
-                AlertPreferencesSection(
-                    settings = settings,
-                    onShowInstallAlerts = viewModel::setShowInstallAlerts,
-                    onShowBridgeAlerts = viewModel::setShowBridgeAlerts,
-                    onShowHardwareAlerts = viewModel::setShowHardwareAlerts,
-                    onShowInstallMixupAlerts = viewModel::setShowInstallMixupAlerts,
-                    onLatencyThreshold = viewModel::setAlertLatencyThresholdMs,
-                    onXrunThreshold = viewModel::setAlertXrunThreshold,
-                    onCompatibilityReminder = viewModel::setRemindCompatibilityProbe
-                )
-            }
-
-            SettingsTab.STARTUP -> {
-                StartupSection(
-                    settings = settings,
-                    onStartWithSystem = viewModel::setStartWithSystem,
-                    onAutoStartEngine = viewModel::setAutoStartEngine,
-                    onRestoreLastProfile = viewModel::setRestoreLastProfile,
-                    onLaunchCompatibility = onLaunchCompatibility,
-                    onLaunchWhitelist = onLaunchWhitelist,
-                    onRunSetupAgain = onRunSetupAgain
-                )
-                NotificationSection(
-                    settings = settings,
-                    onPersistentNotification = viewModel::setPersistentNotification,
-                    onQuickControls = viewModel::setQuickControlsEnabled,
-                    onWidgetControls = viewModel::setWidgetControlsEnabled,
-                    onHighPriorityNotification = viewModel::setHighPriorityNotification
-                )
-            }
-
-            SettingsTab.ENGINE -> {
-                EngineModuleSection(
-                    moduleInstalled = moduleStatus?.magiskModuleInstalled == true,
-                    onLaunchInstaller = onLaunchInstaller
-                )
-                EngineSection(
-                    settings = settings,
-                    onEngineMode = viewModel::setDspEngineMode,
-                    onLatencyMode = viewModel::setLatencyMode,
-                    onSidetoneEnabled = viewModel::setSidetoneEnabled,
-                    onSidetoneLevel = viewModel::setSidetoneLevel
-                )
-                LegacyPreprocessorSection(
-                    state = legacyPreprocessor,
-                    onEnabledChange = viewModel::setLegacyPreprocessorEnabled,
-                )
-            }
-
-            SettingsTab.SAFETY -> SafetySection(
-                settings = settings,
-                onFailClosed = viewModel::setFailClosed,
-                onAutoBypassOnError = viewModel::setAutoBypassOnError,
-                onPanicHoldMinutes = viewModel::setPanicHoldMinutes,
-                onMasterEnabled = viewModel::setMasterEnabled,
-                onBypass = viewModel::setBypass,
-                onPanic = viewModel::triggerPanic
-            )
-
-            SettingsTab.DIAGNOSTICS -> DiagnosticsSection(
-                settings = settings,
-                onDebugMode = viewModel::setDebugMode,
-                onTelemetryOptIn = viewModel::setTelemetryOptIn,
-                onVerboseLogging = viewModel::setVerboseLogging,
-                onStatusPollInterval = viewModel::setStatusPollIntervalSeconds
-            )
-
-            SettingsTab.PROFILES -> ProfileSection(
-                profiles = profiles,
-                activeProfileId = activeProfileId,
-                selectedProfile = selectedProfile,
-                selectedProfileId = selectedProfileId,
-                newProfileName = newProfileName,
-                importJson = importJson,
-                exportJson = exportJson,
-                message = profileMessage,
-                onSelectProfile = { selectedProfileId = it },
-                onNewProfileName = { newProfileName = it },
-                onCreateProfile = {
-                    val id = viewModel.createSettingsProfile(newProfileName)
-                    if (id == null) {
-                        profileMessage = "Profile name is required."
-                    } else {
-                        selectedProfileId = id
-                        newProfileName = ""
-                        profileMessage = "Settings profile saved."
-                    }
-                },
-                onApplyProfile = {
-                    val id = selectedProfile?.id
-                    profileMessage = if (id != null && viewModel.applySettingsProfile(id)) {
-                        "Settings profile applied."
-                    } else {
-                        "Choose a settings profile first."
-                    }
-                },
-                onDeleteProfile = {
-                    val id = selectedProfile?.id
-                    profileMessage = if (id != null && viewModel.deleteSettingsProfile(id)) {
-                        selectedProfileId = profiles.firstOrNull { it.id != id }?.id
-                        "Settings profile deleted."
-                    } else {
-                        "Choose a settings profile first."
-                    }
-                },
-                onExportProfile = {
-                    val id = selectedProfile?.id
-                    exportJson = id?.let(viewModel::exportSettingsProfile).orEmpty()
-                    profileMessage = if (exportJson.isBlank()) {
-                        "Choose a settings profile first."
-                    } else {
-                        "Settings profile JSON ready."
-                    }
-                },
-                onExportCurrent = {
-                    exportJson = viewModel.exportCurrentSettings()
-                    profileMessage = "Current settings JSON ready."
-                },
-                onImportJson = { importJson = it },
-                onImportProfile = {
-                    val id = viewModel.importSettingsProfile(importJson)
-                    if (id == null) {
-                        profileMessage = "Import failed. Check the JSON and try again."
-                    } else {
-                        selectedProfileId = id
-                        importJson = ""
-                        profileMessage = "Settings profile imported."
-                    }
+        SettingsSection(title = "Apps & Diagnostics") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                FilledTonalButton(onClick = onLaunchWhitelist, modifier = Modifier.weight(1f)) {
+                    Text("Per-App Whitelist", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                OutlinedButton(onClick = onOpenDiagnostics, modifier = Modifier.weight(1f)) {
+                    Text("Diagnostics", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+
+        EngineSection(
+            settings = settings,
+            onEngineMode = viewModel::setDspEngineMode,
+            onLatencyMode = viewModel::setLatencyMode,
+            onSidetoneEnabled = viewModel::setSidetoneEnabled,
+            onSidetoneLevel = viewModel::setSidetoneLevel
+        )
+
+        LegacyPreprocessorSection(
+            state = legacyPreprocessor,
+            onEnabledChange = viewModel::setLegacyPreprocessorEnabled,
+        )
+
+        SettingsSection(title = "Startup") {
+            ToggleRow(
+                title = "Start with system",
+                description = "Request companion startup after boot.",
+                checked = settings.startWithSystem,
+                onCheckedChange = viewModel::setStartWithSystem
+            )
+            ToggleRow(
+                title = "Start engine after launch",
+                description = "Restore microphone boost automatically on launch.",
+                checked = settings.autoStartEngine,
+                onCheckedChange = viewModel::setAutoStartEngine
             )
         }
+
+        NotificationSection(
+            settings = settings,
+            onPersistentNotification = viewModel::setPersistentNotification,
+            onQuickControls = viewModel::setQuickControlsEnabled,
+            onWidgetControls = viewModel::setWidgetControlsEnabled,
+            onHighPriorityNotification = viewModel::setHighPriorityNotification
+        )
+
+        SafetySection(
+            settings = settings,
+            onFailClosed = viewModel::setFailClosed,
+            onAutoBypassOnError = viewModel::setAutoBypassOnError,
+            onPanicHoldMinutes = viewModel::setPanicHoldMinutes,
+            onMasterEnabled = viewModel::setMasterEnabled,
+            onBypass = viewModel::setBypass,
+            onPanic = viewModel::triggerPanic
+        )
+
+        DiagnosticsSection(
+            settings = settings,
+            onDebugMode = viewModel::setDebugMode,
+            onTelemetryOptIn = viewModel::setTelemetryOptIn,
+            onVerboseLogging = viewModel::setVerboseLogging,
+            onStatusPollInterval = viewModel::setStatusPollIntervalSeconds
+        )
+
+        AppearanceSection(
+            settings = settings,
+            onThemeMode = viewModel::setThemeMode,
+            onDynamicColor = viewModel::setDynamicColor,
+            onAccentColor = viewModel::setAccentColor,
+            onKeepScreenOn = viewModel::setKeepScreenOn
+        )
     }
 }
 
@@ -484,11 +389,11 @@ private fun EngineModuleSection(
     SettingsSection(title = "Engine module") {
         Text(
             text = if (moduleInstalled) {
-                "The Echidna Magisk/Zygisk engine module is installed. Open the installer to update " +
+                "The Echidna KernelSU/Magisk Zygisk module is installed. Open the installer to update " +
                     "or remove it."
             } else {
                 "The Echidna engine module is not installed. Open the guided installer to set it up " +
-                    "(requires root with Magisk and Zygisk)."
+                    "(requires KernelSU, APatch, or Magisk with Zygisk)."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant

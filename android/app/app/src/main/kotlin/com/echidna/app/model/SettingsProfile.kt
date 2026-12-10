@@ -65,7 +65,7 @@ data class SettingsState(
     val keepScreenOn: Boolean = false,
     // First-run onboarding wizard (t14): false until the user completes or skips the setup wizard.
     // Gates whether the wizard is shown at launch; a Settings "Run setup again" entry resets it.
-    val onboardingComplete: Boolean = false
+    val onboardingComplete: Boolean = true
 )
 
 data class SettingsProfile(

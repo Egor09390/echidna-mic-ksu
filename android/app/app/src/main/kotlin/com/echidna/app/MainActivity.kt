@@ -7,11 +7,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -22,14 +19,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.echidna.app.data.ControlStateRepository
@@ -47,8 +42,6 @@ class MainActivity : ComponentActivity() {
             val settings by ControlStateRepository.settingsState.collectAsStateWithLifecycle()
             val dark = settings.themeMode.isDark(isSystemInDarkTheme())
 
-            // Keep the status-bar icons legible against the resolved scheme, and honor the
-            // user's keep-screen-on choice while the app is in the foreground.
             val view = LocalView.current
             DisposableEffect(dark) {
                 WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !dark
@@ -83,50 +76,15 @@ private fun EchidnaApp() {
     val destinations = AppDestination.bottomDestinations
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    // First-run gating (t14): show the onboarding wizard at first launch, then the normal app. Read
-    // the persisted flag once so the start destination is stable across recompositions; a Settings
-    // "Run setup again" entry navigates back to the wizard route on demand.
-    val startDestination = remember {
-        if (ControlStateRepository.onboardingComplete.value) {
-            AppDestination.Dashboard.route
-        } else {
-            AppDestination.Onboarding.route
-        }
-    }
-    // The wizard is full-screen: hide the app chrome (both top and bottom bars) while it is showing.
-    val showAppChrome = currentDestination?.route != AppDestination.Onboarding.route
+    val title = AppDestination.topBarTitle(currentDestination?.route)
+
     Scaffold(
         topBar = {
-            // App-wide top bar. The Help action is the primary, always-present entry point to the
-            // in-app Help & Docs screen (a second entry lives in Settings); it is not a bottom-nav
-            // tab because the bar already holds seven destinations.
-            if (showAppChrome) {
-                TopAppBar(
-                    title = {
-                        // Show a title only on routes that don't draw their own in-content header
-                        // (Dashboard, Help). Screens that render their own header suppress the bar
-                        // title so they are not double-titled (t18).
-                        AppDestination.topBarTitle(currentDestination?.route)?.let { Text(it) }
-                    },
-                    actions = {
-                        IconButton(
-                            onClick = {
-                                if (currentDestination?.route != AppDestination.Help.route) {
-                                    navController.navigate(AppDestination.Help.route) { launchSingleTop = true }
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                                contentDescription = "Help"
-                            )
-                        }
-                    }
-                )
+            if (title != null) {
+                TopAppBar(title = { Text(title) })
             }
         },
         bottomBar = {
-            if (showAppChrome) {
             NavigationBar {
                 destinations.forEach { destination ->
                     NavigationBarItem(
@@ -148,12 +106,11 @@ private fun EchidnaApp() {
                     )
                 }
             }
-            }
         }
     ) { paddingValues ->
         NavHost(
             navController = navController,
-            startDestination = startDestination,
+            startDestination = AppDestination.Dashboard.route,
             modifier = Modifier.padding(paddingValues)
         ) {
             AppNavGraph(navController)

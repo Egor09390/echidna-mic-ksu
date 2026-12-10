@@ -143,21 +143,29 @@ prepare_tmp() {
 }
 
 apply_sepolicy() {
-    # Keep policy out of Magisk's pre-init pipeline: an incompatible static
-    # sepolicy.rule can fail before this script reaches its disable markers.
-    # Apply the same reviewed rules only after those markers have been checked.
+    # Apply reviewed live SELinux rules via KernelSU (ksud), APatch, or Magisk (magiskpolicy).
     if [ ! -r "$LIVE_SEPOLICY" ]; then
         log "Live SELinux policy is missing: $LIVE_SEPOLICY"
         return 1
     fi
-    if ! command -v magiskpolicy >/dev/null 2>&1; then
-        log "magiskpolicy is unavailable"
-        return 1
-    fi
-    if ! magiskpolicy --live --apply "$LIVE_SEPOLICY" >/dev/null 2>&1; then
-        log "Live SELinux policy application failed"
-        return 1
-    fi
+    for ksu_bin in "$(command -v ksud 2>/dev/null || true)" /data/adb/ksud /data/adb/ksu/bin/ksud; do
+        if [ -n "$ksu_bin" ] && [ -x "$ksu_bin" ]; then
+            if "$ksu_bin" sepolicy apply "$LIVE_SEPOLICY" >/dev/null 2>&1; then
+                log "Applied live SELinux policy via $ksu_bin"
+                return 0
+            fi
+        fi
+    done
+    for mp_bin in "$(command -v magiskpolicy 2>/dev/null || true)" /data/adb/magisk/magiskpolicy /data/adb/ap/bin/magiskpolicy /sbin/magiskpolicy; do
+        if [ -n "$mp_bin" ] && [ -x "$mp_bin" ]; then
+            if "$mp_bin" --live --apply "$LIVE_SEPOLICY" >/dev/null 2>&1; then
+                log "Applied live SELinux policy via $mp_bin"
+                return 0
+            fi
+        fi
+    done
+    log "Neither ksud nor magiskpolicy could apply live SELinux policy"
+    return 1
 }
 
 prepare_effect_trust() {

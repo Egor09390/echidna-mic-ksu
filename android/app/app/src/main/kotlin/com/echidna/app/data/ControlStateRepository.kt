@@ -259,7 +259,7 @@ object ControlStateRepository {
 
     // First-run onboarding wizard flag (t14). Persisted via SettingsState; false until the user
     // completes or skips the wizard. `setOnboardingComplete(false)` re-arms it for a re-run.
-    private val _onboardingComplete = MutableStateFlow(false)
+    private val _onboardingComplete = MutableStateFlow(true)
     val onboardingComplete: StateFlow<Boolean> = _onboardingComplete.asStateFlow()
 
     private val _settingsProfiles = MutableStateFlow<List<SettingsProfile>>(emptyList())
@@ -1574,182 +1574,47 @@ object ControlStateRepository {
 
     private fun defaultPresets(): List<Preset> = listOf(
         Preset(
-            id = UUID.randomUUID().toString(),
-            name = "Natural Mask",
-            description = "Balanced mask with light pitch and formant shifts",
-            tags = setOf("NAT", "LL"),
+            id = "mic-boost-default",
+            name = "Mic Boost",
+            description = "Clean microphone boost & AGC compressor (no voice effects)",
+            tags = setOf("MIC", "LL"),
             latencyMode = LatencyMode.LOW_LATENCY,
-            dryWet = 60,
+            dryWet = 100,
             modules = listOf(
-                EffectModule.Gate(true, -50f, 5f, 120f, 3f),
-                EffectModule.Equalizer(
+                EffectModule.Gate(false, -55f, 5f, 150f, 3f),
+                EffectModule.Compressor(
                     enabled = true,
-                    bands = listOf(
-                        band(120f, 2f, 0.7f),
-                        band(3500f, -2f, 2.0f)
-                    ),
-                    bandCount = 5
-                ),
-                EffectModule.Compressor(true, EffectModule.CompressorMode.MANUAL, -26f, 3.5f, 6f, 5f, 120f, 4f),
-                EffectModule.Pitch(true, 2.5f, 0f, EffectModule.PitchQuality.LL, preserveFormants = true),
-                EffectModule.Formant(true, -180f, intelligibilityAssist = true),
-                EffectModule.Reverb(true, 8f, 20f, 5f, 8f),
-                EffectModule.Mix(true, 70f, 0f)
-            )
-        ),
-        Preset(
-            id = UUID.randomUUID().toString(),
-            name = "Darth Vader",
-            description = "Low pitch + dark EQ",
-            tags = setOf("FX", "LL"),
-            latencyMode = LatencyMode.LOW_LATENCY,
-            dryWet = 75,
-            modules = listOf(
-                EffectModule.Gate(true, -45f, 5f, 80f, 3f),
-                EffectModule.Equalizer(
-                    enabled = true,
-                    bands = listOf(
-                        band(3500f, -12f, 0.7f)
-                    ),
-                    bandCount = 5
-                ),
-                EffectModule.Compressor(true, EffectModule.CompressorMode.MANUAL, -30f, 3f, 6f, 8f, 160f, 4f),
-                EffectModule.Pitch(true, -7f, 0f, EffectModule.PitchQuality.LL, preserveFormants = false),
-                EffectModule.Formant(true, -250f, intelligibilityAssist = true),
-                EffectModule.Reverb(true, 10f, 20f, 6f, 10f),
-                EffectModule.Mix(true, 80f, 0f)
-            )
-        ),
-        Preset(
-            id = UUID.randomUUID().toString(),
-            name = "Studio Warm",
-            description = "Gentle studio sheen",
-            tags = setOf("HQ", "NAT"),
-            latencyMode = LatencyMode.HIGH_QUALITY,
-            dryWet = 55,
-            modules = listOf(
-                EffectModule.Gate(true, -48f, 8f, 150f, 3f),
-                EffectModule.Equalizer(
-                    enabled = true,
-                    bands = listOf(
-                        band(120f, 2f, 1.0f),
-                        band(8000f, -1.5f, 1.2f)
-                    ),
-                    bandCount = 5
-                ),
-                EffectModule.Compressor(true, EffectModule.CompressorMode.MANUAL, -24f, 2f, 6f, 10f, 220f, 3f),
-                EffectModule.Reverb(true, 12f, 18f, 10f, 12f),
-                EffectModule.Mix(true, 50f, 0f)
-            )
-        ),
-        Preset(
-            id = UUID.randomUUID().toString(),
-            name = "Helium",
-            description = "Bright, high-pitched character",
-            tags = setOf("FX", "LL"),
-            latencyMode = LatencyMode.LOW_LATENCY,
-            dryWet = 70,
-            modules = listOf(
-                EffectModule.Gate(true, -55f, 4f, 80f, 2f),
-                EffectModule.Equalizer(
-                    enabled = true,
-                    bands = listOf(
-                        band(160f, -6f, 1.0f),
-                        band(3000f, 2f, 1.2f)
-                    ),
-                    bandCount = 5
-                ),
-                EffectModule.Pitch(true, 6f, 0f, EffectModule.PitchQuality.LL, preserveFormants = false),
-                EffectModule.Formant(true, 200f, intelligibilityAssist = true),
-                EffectModule.Mix(true, 80f, 0f)
-            )
-        ),
-        Preset(
-            id = UUID.randomUUID().toString(),
-            name = "Radio Comms",
-            description = "Narrow-band radio voice",
-            tags = setOf("NAT", "LL"),
-            latencyMode = LatencyMode.LOW_LATENCY,
-            dryWet = 60,
-            modules = listOf(
-                EffectModule.Gate(true, -52f, 5f, 100f, 4f),
-                EffectModule.Equalizer(
-                    enabled = true,
-                    bands = listOf(
-                        band(300f, -3f, 1.5f),
-                        band(3400f, -6f, 1.5f)
-                    ),
-                    bandCount = 5
-                ),
-                EffectModule.Compressor(true, EffectModule.CompressorMode.MANUAL, -28f, 4f, 6f, 5f, 150f, 6f),
-                EffectModule.Mix(true, 65f, -2f)
-            )
-        ),
-        Preset(
-            id = UUID.randomUUID().toString(),
-            name = "Robotizer",
-            description = "Tight correction and synthetic tone",
-            tags = setOf("FX", "HQ"),
-            latencyMode = LatencyMode.HIGH_QUALITY,
-            dryWet = 80,
-            modules = listOf(
-                EffectModule.AutoTune(true, MusicalKey.C, MusicalScale.CHROMATIC, 15f, 20f, 0f, false, 80f),
-                EffectModule.Formant(true, 0f, intelligibilityAssist = false),
-                EffectModule.Reverb(true, 18f, 25f, 8f, 18f),
-                EffectModule.Mix(true, 80f, 0f)
-            )
-        ),
-        Preset(
-            id = UUID.randomUUID().toString(),
-            name = "Cher-Tune",
-            description = "Signature fast retune effect",
-            tags = setOf("FX", "HQ"),
-            latencyMode = LatencyMode.HIGH_QUALITY,
-            dryWet = 90,
-            modules = listOf(
-                EffectModule.AutoTune(true, MusicalKey.C, MusicalScale.MAJOR, 3f, 5f, 0f, true, 100f),
-                EffectModule.Mix(true, 90f, 0f)
-            )
-        ),
-        Preset(
-            id = UUID.randomUUID().toString(),
-            name = "Anonymous",
-            description = "Low, masked identity",
-            tags = setOf("NAT", "LL"),
-            latencyMode = LatencyMode.LOW_LATENCY,
-            dryWet = 65,
-            modules = listOf(
-                EffectModule.Gate(true, -48f, 6f, 120f, 3f),
-                EffectModule.Pitch(true, -2f, 0f, EffectModule.PitchQuality.LL, preserveFormants = false),
-                EffectModule.Formant(true, -150f, intelligibilityAssist = true),
-                EffectModule.Equalizer(
-                    enabled = true,
-                    bands = listOf(
-                        band(6000f, -3f, 2.0f)
-                    ),
-                    bandCount = 5
-                ),
-                EffectModule.Mix(true, 60f, 0f)
+                    mode = EffectModule.CompressorMode.MANUAL,
+                    thresholdDb = -32f,
+                    ratio = 3.5f,
+                    kneeDb = 6f,
+                    attackMs = 10f,
+                    releaseMs = 200f,
+                    makeupGainDb = 10f
+                )
             )
         )
     )
 
     private fun defaultEmptyPreset(): Preset = Preset(
         id = UUID.randomUUID().toString(),
-        name = "New Preset",
-        description = null,
-        tags = emptySet(),
-        latencyMode = LatencyMode.BALANCED,
-        dryWet = 50,
+        name = "Mic Boost",
+        description = "Clean microphone boost",
+        tags = setOf("MIC"),
+        latencyMode = LatencyMode.LOW_LATENCY,
+        dryWet = 100,
         modules = listOf(
-            EffectModule.Gate(false, -60f, 5f, 120f, 3f),
-            EffectModule.Equalizer(false, bands = emptyList(), bandCount = 5),
-            EffectModule.Compressor(false, EffectModule.CompressorMode.MANUAL, -30f, 3f, 6f, 8f, 160f, 0f),
-            EffectModule.Pitch(false, 0f, 0f, EffectModule.PitchQuality.LL, preserveFormants = true),
-            EffectModule.Formant(false, 0f, intelligibilityAssist = false),
-            EffectModule.AutoTune(false, MusicalKey.C, MusicalScale.MAJOR, 120f, 50f, 30f, true, 50f),
-            EffectModule.Reverb(false, 10f, 10f, 0f, 5f),
-            EffectModule.Mix(true, 50f, 0f)
+            EffectModule.Gate(false, -55f, 5f, 150f, 3f),
+            EffectModule.Compressor(
+                enabled = true,
+                mode = EffectModule.CompressorMode.MANUAL,
+                thresholdDb = -32f,
+                ratio = 3.5f,
+                kneeDb = 6f,
+                attackMs = 10f,
+                releaseMs = 200f,
+                makeupGainDb = 10f
+            )
         )
     )
 
