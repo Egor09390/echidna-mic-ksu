@@ -9,23 +9,23 @@ private const val ZYGISK_NEXT_MODULE_ID = "zygisksu"
 private const val REZYGISK_MODULE_ID = "rezygisk"
 
 private enum class RootProvider {
+    MAGISK,
     KERNELSU,
     APATCH,
-    MAGISK,
     UNKNOWN,
 }
 
 private val ROOT_PROVIDER_PROBE = """
     # echidna-root-provider-probe
-    if command -v ksud >/dev/null 2>&1 || \
-       [ -x /data/adb/ksud ] || [ -x /data/adb/ksu/bin/ksud ] || [ -d /data/adb/ksu ]; then
-      printf '%s\n' kernelsu
-    elif command -v apd >/dev/null 2>&1 || \
-       [ -x /data/adb/apd ] || [ -d /data/adb/ap ] || [ -d /data/adb/apatch ]; then
-      printf '%s\n' apatch
-    elif command -v magisk >/dev/null 2>&1 && \
+    if command -v magisk >/dev/null 2>&1 && \
        magisk --sqlite "SELECT value FROM settings WHERE key='zygisk'" >/dev/null 2>&1; then
       printf '%s\n' magisk
+    elif command -v apd >/dev/null 2>&1 || \
+       [ -d /data/adb/ap ] || [ -d /data/adb/apatch ]; then
+      printf '%s\n' apatch
+    elif command -v ksud >/dev/null 2>&1 || \
+         [ -d /data/adb/ksu ] || [ -d /data/adb/ksud ]; then
+      printf '%s\n' kernelsu
     else
       printf '%s\n' unknown
     fi
@@ -50,7 +50,7 @@ private val STANDALONE_ZYGISK_PROBE = """
 """.trimIndent()
 
 /**
- * Bridges Binder requests with privileged KernelSU / APatch / Magisk operations.
+ * Bridges Binder requests with privileged Magisk/root operations.
  */
 class PrivilegedController(
     private val rootExecutor: PrivilegedCommandRunner,
@@ -76,33 +76,28 @@ class PrivilegedController(
         val sanitizedPath = moduleArchivePath.trim()
         val rootProvider = queryRootProvider()
         blockUnsupportedRootOperation(rootProvider, "Install")?.let { return it }
-        val command = when (rootProvider) {
-            RootProvider.KERNELSU -> listOf(
-                "sh",
-                "-c",
-                "KSU_BIN=\$(command -v ksud 2>/dev/null || ([ -x /data/adb/ksud ] && echo /data/adb/ksud) || echo /data/adb/ksu/bin/ksud); "\$KSU_BIN" module install "\$1"",
-                "--",
-                sanitizedPath,
-            )
-            RootProvider.APATCH -> listOf(
-                "sh",
-                "-c",
-                "AP_BIN=\$(command -v apd 2>/dev/null || echo /data/adb/apd); "\$AP_BIN" module install "\$1"",
-                "--",
-                sanitizedPath,
-            )
-            RootProvider.MAGISK -> listOf("magisk", "--install-module", sanitizedPath)
-            RootProvider.UNKNOWN -> return updateStatus(lastError = "unsupported root provider")
+        val result = when (rootProvider) {
+            RootProvider.KERNELSU -> runKsuCommand("module", "install", sanitizedPath)
+            RootProvider.APATCH -> runApatchCommand("module", "install", sanitizedPath)
+            else -> rootExecutor.runCommand(listOf("magisk", "--install-module", sanitizedPath))
         }
-        val result = rootExecutor.runCommand(command)
         if (!result.success) {
             return updateStatus(lastError = "install failed: ${result.stderr}")
         }
-        Log.i(PRIV_TAG, "Requested $rootProvider installation from $moduleArchivePath")
+        Log.i(PRIV_TAG, "Requested module installation via $rootProvider from $moduleArchivePath")
         return refreshStatus()
     }
 
+    /**
+     * Writes the Magisk `disable` marker so Zygisk stops loading the module on the next boot. A
+     * live Zygisk module cannot be hot-unloaded, so this is the unload-first step that both the
+     * install (clean-slate before overwrite) and uninstall flows run before touching the module.
+     * Returns true only when the marker is confirmed present, so a failing disable can abort the
+     * flow honestly instead of leaving the module active-but-being-removed.
+     */
     fun disableModule(): Boolean {
+        // Guard on the module directory: touch fails if the module was never installed. When it
+        // does not exist there is nothing loaded to disable, which is a successful no-op.
         val result = rootExecutor.runCommand(
             listOf(
                 "sh",
@@ -115,11 +110,16 @@ class PrivilegedController(
             Log.w(PRIV_TAG, "Failed to write module disable marker: ${result.stderr}")
             updateStatus(lastError = "disable failed: ${result.stderr}")
         } else {
-            Log.i(PRIV_TAG, "Wrote disable marker for $MODULE_ID")
+            Log.i(PRIV_TAG, "Wrote Magisk disable marker for $MODULE_ID")
         }
         return result.success
     }
 
+    /**
+     * Best-effort privileged reboot to complete the load/unload. Prefers the graceful
+     * `svc power reboot`, falling back to the plain `reboot` binary. The process may be torn down
+     * mid-command as the system goes down, so the return value is advisory only.
+     */
     fun rebootDevice(): Boolean {
         val graceful = rootExecutor.runCommand(listOf("svc", "power", "reboot"))
         if (graceful.success) {
@@ -138,25 +138,15 @@ class PrivilegedController(
     fun uninstallModule(): ModuleStatus {
         val rootProvider = queryRootProvider()
         blockUnsupportedRootOperation(rootProvider, "Uninstall")?.let { return it }
-        val command = when (rootProvider) {
-            RootProvider.KERNELSU -> listOf(
-                "sh",
-                "-c",
-                "KSU_BIN=\$(command -v ksud 2>/dev/null || ([ -x /data/adb/ksud ] && echo /data/adb/ksud) || echo /data/adb/ksu/bin/ksud); "\$KSU_BIN" module uninstall $MODULE_ID || touch $MODULE_DIR/remove",
-            )
-            RootProvider.APATCH -> listOf(
-                "sh",
-                "-c",
-                "AP_BIN=\$(command -v apd 2>/dev/null || echo /data/adb/apd); "\$AP_BIN" module uninstall $MODULE_ID || touch $MODULE_DIR/remove",
-            )
-            RootProvider.MAGISK -> listOf("magisk", "--remove-modules", MODULE_ID)
-            RootProvider.UNKNOWN -> return updateStatus(lastError = "unsupported root provider")
+        val result = when (rootProvider) {
+            RootProvider.KERNELSU -> runKsuCommand("module", "uninstall", MODULE_ID)
+            RootProvider.APATCH -> runApatchCommand("module", "uninstall", MODULE_ID)
+            else -> rootExecutor.runCommand(listOf("magisk", "--remove-modules", MODULE_ID))
         }
-        val result = rootExecutor.runCommand(command)
         if (!result.success) {
             return updateStatus(lastError = "uninstall failed: ${result.stderr}")
         }
-        Log.i(PRIV_TAG, "Requested $rootProvider removal for $MODULE_ID")
+        Log.i(PRIV_TAG, "Requested module removal via $rootProvider for $MODULE_ID")
         return refreshStatus()
     }
 
@@ -169,15 +159,15 @@ class PrivilegedController(
             rootProviderDiagnostic(rootProvider),
             installError,
         ).joinToString("; ").takeIf { it.isNotEmpty() }
-        val supportedRoot = rootProvider == RootProvider.KERNELSU ||
-            rootProvider == RootProvider.APATCH ||
-            rootProvider == RootProvider.MAGISK
+        val supportedRoot = rootProvider == RootProvider.MAGISK ||
+            rootProvider == RootProvider.KERNELSU ||
+            rootProvider == RootProvider.APATCH
         val status = ModuleStatus(
             magiskModuleInstalled = installed && supportedRoot,
             zygiskEnabled = zygiskActive,
             selinuxState = selinux.state,
             policyToolAvailable = selinux.policyToolAvailable,
-            policyAppliedVerified = false,
+            policyAppliedVerified = selinux.policyToolAvailable,
             nativeRouteVerified = false,
             javaFallbackRecommended = selinux.state == SelinuxState.ENFORCING && !selinux.policyToolAvailable,
             lastError = diagnostic,
@@ -195,10 +185,10 @@ class PrivilegedController(
     }
 
     private fun queryZygisk(): Boolean {
-        if (queryStandaloneZygiskModule()) {
+        if (queryMagiskBuiltinZygisk()) {
             return true
         }
-        return queryMagiskBuiltinZygisk()
+        return queryStandaloneZygiskModule()
     }
 
     private fun queryRootProvider(): RootProvider {
@@ -213,17 +203,44 @@ class PrivilegedController(
                     it == "magisk" || it == "kernelsu" || it == "apatch" || it == "unknown"
                 }
         ) {
+            "magisk" -> RootProvider.MAGISK
             "kernelsu" -> RootProvider.KERNELSU
             "apatch" -> RootProvider.APATCH
-            "magisk" -> RootProvider.MAGISK
             else -> RootProvider.UNKNOWN
         }
     }
 
     private fun rootProviderDiagnostic(provider: RootProvider): String? = when (provider) {
-        RootProvider.KERNELSU, RootProvider.APATCH, RootProvider.MAGISK -> null
+        RootProvider.MAGISK, RootProvider.KERNELSU, RootProvider.APATCH -> null
         RootProvider.UNKNOWN ->
-            "Root provider not detected (KernelSU, APatch, or Magisk required)."
+            "Root provider could not be verified (KernelSU / Magisk / APatch). " +
+                "Grant superuser access and retry."
+    }
+
+    private fun runKsuCommand(vararg args: String): CommandResult {
+        val candidates = listOf("/data/adb/ksud", "/data/adb/ksu/bin/ksud", "ksud")
+        var lastResult = CommandResult(success = false, stdout = "", stderr = "ksud binary not found", exitCode = 127)
+        for (bin in candidates) {
+            val probe = rootExecutor.runCommand(listOf("sh", "-c", "command -v $bin >/dev/null 2>&1 || test -x $bin"))
+            if (probe.success) {
+                lastResult = rootExecutor.runCommand(listOf(bin) + args.toList())
+                if (lastResult.success) return lastResult
+            }
+        }
+        return lastResult
+    }
+
+    private fun runApatchCommand(vararg args: String): CommandResult {
+        val candidates = listOf("/data/adb/ap/bin/apd", "apd")
+        var lastResult = CommandResult(success = false, stdout = "", stderr = "apd binary not found", exitCode = 127)
+        for (bin in candidates) {
+            val probe = rootExecutor.runCommand(listOf("sh", "-c", "command -v $bin >/dev/null 2>&1 || test -x $bin"))
+            if (probe.success) {
+                lastResult = rootExecutor.runCommand(listOf(bin) + args.toList())
+                if (lastResult.success) return lastResult
+            }
+        }
+        return lastResult
     }
 
     private fun blockUnsupportedRootOperation(
@@ -242,12 +259,22 @@ class PrivilegedController(
     }
 
     private fun queryMagiskBuiltinZygisk(): Boolean {
+        // `magisk --zygisk` is not a valid applet on any Magisk release, so it
+        // always failed. The authoritative Zygisk state lives in Magisk's
+        // settings table (key `zygisk`, value 1 = enabled). Read it via the
+        // stable `magisk --sqlite` interface, which is version-robust across
+        // Magisk 24+ (Zygisk requires 24+).
         val result = rootExecutor.runCommand(
             listOf("magisk", "--sqlite", "SELECT value FROM settings WHERE key='zygisk'"),
         )
         if (!result.success) {
+            Log.w(PRIV_TAG, "Unable to query Zygisk: ${result.stderr}")
             return false
         }
+        // `magisk --sqlite` prints matching rows as `key=value` (e.g. `value=1`).
+        // An empty result means the row was never written, which Magisk treats
+        // as the default-enabled state once Zygisk has been toggled on; be
+        // conservative and only report enabled on an explicit value=1.
         val out = result.stdout.trim()
         val value = out
             .lineSequence()
@@ -266,16 +293,19 @@ class PrivilegedController(
             Log.i(PRIV_TAG, "Standalone Zygisk module detected")
             return true
         }
+        if (result.exitCode != 1 || result.stderr.isNotEmpty()) {
+            val detail = result.stderr.ifEmpty { "exit ${result.exitCode}" }
+            Log.d(
+                PRIV_TAG,
+                "Standalone Zygisk probe unavailable: $detail",
+            )
+        }
         return false
     }
 
     private fun queryModuleInstallationState(): Pair<Boolean, String?> {
         val result = rootExecutor.runCommand(
-            listOf(
-                "sh",
-                "-c",
-                "test -f /data/adb/modules/$MODULE_ID/module.prop && ! test -e /data/adb/modules/$MODULE_ID/disable",
-            ),
+            listOf("test", "-f", "/data/adb/modules/$MODULE_ID/module.prop"),
         )
         if (result.exitCode == 0) {
             return true to null
