@@ -1,85 +1,88 @@
-name: Build & Release Echidna Mic (KernelSU)
+name: Build & Release (KernelSU Mic Boost)
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0-ksu)"
+        required: false
+        default: "v1.0-ksu"
 
 permissions:
   contents: write
 
 jobs:
   build-and-release:
+    name: "Build APK + KernelSU Module ZIP & Publish Release"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Accept Android SDK licenses
         run: yes | sdkmanager --licenses > /dev/null || true
 
-      - name: Install Android NDK r27, CMake, and Platform 34
+      - name: Install NDK r27 & build tools
         run: |
           sdkmanager --install \
             "ndk;27.0.12077973" \
-            "cmake;3.22.1" \
             "platforms;android-34" \
             "build-tools;34.0.0" > /dev/null
 
-      - name: Install ninja and zip
+      - name: Install Ninja and zip
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build zip
 
-      - name: Set up Gradle 8.5
-        uses: gradle/actions/setup-gradle@v4
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.5"
 
-      - name: Generate release keystore & extract SHA-256 cert pin
-        id: keystore
+      - name: Generate release keystore & extract certificate SHA-256
+        id: sign
         run: |
           set -euo pipefail
-          KS_PATH="${RUNNER_TEMP}/echidna-mic-release.jks"
-          PASS="echidna-mic-ksu-2026"
-          ALIAS="echidna-mic"
+          KEYSTORE="${RUNNER_TEMP}/echidna-ksu-release.jks"
+          PASS="echidnaksu2026"
+          ALIAS="echidnaksu"
           keytool -genkeypair -v \
-            -keystore "$KS_PATH" \
-            -storetype PKCS12 \
+            -keystore "$KEYSTORE" \
             -storepass "$PASS" \
             -keypass "$PASS" \
             -alias "$ALIAS" \
             -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Echidna Mic KSU, OU=Android, O=Egor09390, L=Tyumen, C=RU"
-          CERT_SHA256=$(keytool -list -v -keystore "$KS_PATH" -storepass "$PASS" -alias "$ALIAS" \
-            | awk '/SHA256:/ {gsub(/:/,"",$2); print tolower($2); exit}')
+            -dname "CN=EchidnaMicKSU, O=Custom, C=RU"
+          CERT_SHA256="$(keytool -exportcert -keystore "$KEYSTORE" -storepass "$PASS" -alias "$ALIAS" | sha256sum | awk '{print $1}')"
+          echo "keystore=$KEYSTORE" >> "$GITHUB_OUTPUT"
           echo "cert_sha256=$CERT_SHA256" >> "$GITHUB_OUTPUT"
-          echo "ks_path=$KS_PATH" >> "$GITHUB_OUTPUT"
-          echo "Generated release cert SHA-256: $CERT_SHA256"
+          echo "Generated signing cert SHA-256: $CERT_SHA256"
 
-      - name: Build native per-ABI libraries (NDK)
+      - name: Build native libraries (NDK)
         run: |
           set -euo pipefail
           export ANDROID_NDK="${ANDROID_SDK_ROOT}/ndk/27.0.12077973"
           ANDROID_PLATFORM=android-26 bash tools/build_native_ndk.sh
 
-      - name: Build trust helper JAR
+      - name: Build trust helper
         run: bash tools/build_trust_helper.sh
 
-      - name: Build KernelSU / Magisk Zygisk module ZIP
+      - name: Build KernelSU / Magisk module ZIP
         env:
-          ECHIDNA_VERSION: "1.0.0-ksu"
+          ECHIDNA_VERSION: "1.0-ksu"
           ECHIDNA_VERSION_CODE: "100"
-          RELEASE_CERT_SHA256: ${{ steps.keystore.outputs.cert_sha256 }}
+          RELEASE_CERT_SHA256: ${{ steps.sign.outputs.cert_sha256 }}
         run: bash tools/build_magisk_module.sh
 
       - name: Generate local.properties for Android projects
@@ -89,48 +92,42 @@ jobs:
             echo "sdk.dir=${ANDROID_SDK_ROOT}" > "$dir/local.properties"
           done
 
-      - name: Build signed Release APK (with bundled KernelSU module) & LSPosed shim
+      - name: Build signed companion APK (with bundled KernelSU module)
         env:
-          RELEASE_STORE_FILE: ${{ steps.keystore.outputs.ks_path }}
-          RELEASE_STORE_PASSWORD: "echidna-mic-ksu-2026"
-          RELEASE_KEY_ALIAS: "echidna-mic"
-          RELEASE_KEY_PASSWORD: "echidna-mic-ksu-2026"
+          RELEASE_STORE_FILE: ${{ steps.sign.outputs.keystore }}
+          RELEASE_STORE_PASSWORD: "echidnaksu2026"
+          RELEASE_KEY_ALIAS: "echidnaksu"
+          RELEASE_KEY_PASSWORD: "echidnaksu2026"
         run: |
           set -euo pipefail
           gradle --project-dir android/app :app:assembleRelease
-          gradle --project-dir android/lsposed-shim :shim:assembleRelease
 
-      - name: Prepare release artifacts
+      - name: Prepare release assets
         run: |
           set -euo pipefail
-          mkdir -p release_out
-          cp android/app/app/build/outputs/apk/release/app-release.apk release_out/echidna-mic-ksu-app.apk
-          cp out/echidna-magisk.zip release_out/echidna-mic-ksu-module.zip
-          cp android/lsposed-shim/shim/build/outputs/apk/release/shim-release.apk release_out/echidna-mic-ksu-lsposed-shim.apk
-          ls -lh release_out/
+          mkdir -p release_assets
+          cp android/app/app/build/outputs/apk/release/app-release.apk release_assets/echidna-mic-ksu-v1.0.apk
+          cp out/echidna-magisk.zip release_assets/echidna-mic-ksu-module-v1.0.zip
+          ls -lh release_assets/
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
-          tag_name: v1.0.0-ksu
-          name: "Echidna Mic (KernelSU) v1.0.0"
+          tag_name: ${{ inputs.tag || 'v1.0-ksu' }}
+          name: "Echidna Mic Boost (KernelSU) v1.0"
           body: |
-            Очищенная версия Echidna для усиления микрофона на KernelSU (+ Magisk/APatch) + Zygisk.
+            Очищенная сборка Echidna под **KernelSU / Magisk + Zygisk** исключительно для усиления микрофона:
+            - Исправлена поддержка **KernelSU** (`ksud sepolicy apply`, `ksud module install/uninstall`, определение статуса).
+            - Усиление микрофона (`Makeup Gain`) расширено до **+24 dB**.
+            - Убран весь лишний функционал (мастер настройки, смена голоса, эффекты Pitch/Formant/AutoTune/Reverb, 7 вкладок, справка).
+            - Все нужные элементы управления микрофоном (тумблер, ползунки усиления, белый список приложений) на одном главном экране + один структурированный экран настроек.
 
-            **Что сделано:**
-            - Адаптировано под **KernelSU** (`ksud sepolicy apply`, `ksud module install/uninstall`, определение `KSU=true`, запуск KernelSU Manager).
-            - Вырезаны лишние экраны и эффекты смены голоса (13-шаговый мастер, Help & Docs, Lab, Alerts, Darth Vader/Helium/Pitch/Formant/Auto-Tune/Reverb).
-            - Увеличен лимит усиления микрофона (`Makeup Gain`) с +12 дБ до **+24 дБ**.
-            - Все нужные элементы управления сведены на **один главный экран** (Вкл/Выкл, выбор приложений, усиление +24 дБ, компрессор, Noise Gate, уровни Input/Output).
-            - Все настройки собраны в **одно структурированное окно Settings**.
-
-            **Файлы:**
-            - `echidna-mic-ksu-app.apk` — приложение с GUI (внутри уже встроен модуль)
-            - `echidna-mic-ksu-module.zip` — модуль для прошивки в KernelSU Manager (если нужно прошить вручную)
-            - `echidna-mic-ksu-lsposed-shim.apk` — опциональный модуль для LSPosed (только если Zygisk-перехват не сработает на конкретном приложении)
+            ### Установка
+            1. Удалите старый модуль и приложение Echidna (если стояли).
+            2. Прошейте `echidna-mic-ksu-module-v1.0.zip` в **KernelSU** (убедитесь, что стоит **Zygisk Next** или **ReZygisk**) и перезагрузите телефон.
+            3. Установите `echidna-mic-ksu-v1.0.apk`, выдайте root в KernelSU (Суперюзеры) и выберите нужные ИИ-приложения в белом списке.
           files: |
-            release_out/echidna-mic-ksu-app.apk
-            release_out/echidna-mic-ksu-module.zip
-            release_out/echidna-mic-ksu-lsposed-shim.apk
+            release_assets/echidna-mic-ksu-v1.0.apk
+            release_assets/echidna-mic-ksu-module-v1.0.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
